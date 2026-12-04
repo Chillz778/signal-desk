@@ -15,6 +15,7 @@ from app.data.twelve_data import ProviderError, TwelveDataProvider
 from app.data.validation import validate_candles
 from app.database.supabase_store import StorageError, SupabaseStore
 from app.domain.instruments import INSTRUMENTS, TIMEFRAME_DURATION
+from app.domain.models import CandleSeries
 from app.forward_testing.evaluator import advance_signal
 from app.forward_testing.monitor import compare_forward_to_historical, summarize_forward_results
 from app.notifications.telegram import NotificationError, TelegramNotifier
@@ -57,8 +58,8 @@ def worker_scan_is_active(health: dict | None, now: datetime | None = None) -> b
 
 
 def _context_for(instrument: str, series: dict) -> StrategyContext:
-    hourly = series["1h"].candles
-    as_of = hourly[-1].timestamp + TIMEFRAME_DURATION["1h"]
+    execution = series["4h"].candles
+    as_of = execution[-1].timestamp + TIMEFRAME_DURATION["4h"]
     bars = {
         timeframe: tuple(
             candle
@@ -66,11 +67,14 @@ def _context_for(instrument: str, series: dict) -> StrategyContext:
             if candle.timestamp + TIMEFRAME_DURATION[timeframe] <= as_of
         )
         for timeframe, item in series.items()
+        if timeframe != "5min"
     }
+    if "5min" in series:
+        bars["5min"] = tuple(series["5min"].candles)
     return StrategyContext(
         instrument=instrument,
         as_of=as_of,
-        execution_timeframe="1h",
+        execution_timeframe="4h",
         bars_by_timeframe=bars,
     )
 
@@ -122,6 +126,18 @@ def _has_gap_before_window(event: dict, hourly_candles) -> bool:
     last_value = event.get("last_processed_candle_at") or event.get("detected_at")
     last_time = datetime.fromisoformat(str(last_value).replace("Z", "+00:00"))
     return last_time < hourly_candles[0].timestamp - timedelta(hours=1)
+
+
+def _state_datetime(value: Any) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+
+
+def _watch_key(instrument: str, strategy: str) -> str:
+    return f"{instrument}:{strategy}"
 
 
 async def _catch_up_history(provider, instrument, current_series: dict, active_events: list[dict]):
@@ -285,6 +301,7 @@ async def scan_once(
     store: SupabaseStore | None = None,
     notifier: TelegramNotifier | None = None,
     now: datetime | None = None,
+    force: bool = False,
 ) -> dict[str, Any]:
     """Alert on each strategy's confirmed setup and persist minimal lifecycle state."""
     provider = provider or TwelveDataProvider.from_environment()
@@ -316,12 +333,60 @@ async def scan_once(
             "persisted_backtest_trades": False,
             "persisted_equity_curves": False,
         }
+    existing_provider_status = (existing_health or {}).get("provider_status") or {}
+    adaptive = dict(existing_provider_status.get("adaptive_monitoring") or {})
+    normal_minutes = max(1, int(os.getenv("NORMAL_SCAN_INTERVAL_MINUTES", "60")))
+    active_minutes = max(1, int(os.getenv("ACTIVE_SCAN_INTERVAL_MINUTES", "5")))
+    watch_expiry_hours = max(1, int(os.getenv("ACTIVE_SETUP_EXPIRY_HOURS", "24")))
+    last_normal = _state_datetime(adaptive.get("last_normal_scan_at"))
+    watches = dict(adaptive.get("active_watch") or {})
+    watches = {
+        key: entry
+        for key, entry in watches.items()
+        if entry.get("instrument") in INSTRUMENTS
+        and entry.get("strategy") in STRATEGY_CLASSES
+        and (_state_datetime(entry.get("expires_at")) is None or current < _state_datetime(entry.get("expires_at")))
+    }
+    normal_due = force or last_normal is None or current - last_normal >= timedelta(minutes=normal_minutes)
+    active_due = bool(watches) and (
+        _state_datetime(adaptive.get("last_active_scan_at")) is None
+        or current - _state_datetime(adaptive.get("last_active_scan_at")) >= timedelta(minutes=active_minutes)
+    )
+    mode = "NORMAL" if normal_due else "ACTIVE_MONITORING" if active_due else "IDLE"
+    if mode == "IDLE":
+        next_scan = (last_normal + timedelta(minutes=normal_minutes)) if last_normal else current
+        return {
+            "status": (existing_health or {}).get("status", "healthy"),
+            "scan_mode": mode,
+            "scanned_instruments": 0,
+            "signals_created": 0,
+            "duplicate_candidates_suppressed": 0,
+            "no_setup_evaluations": 0,
+            "alerts_sent": 0,
+            "alerts_failed": 0,
+            "telegram_status": (existing_health or {}).get("telegram_status", "unknown"),
+            "provider_status": existing_provider_status,
+            "active_watch_count": len(watches),
+            "next_scan_at": next_scan.isoformat(),
+            "errors": [],
+            "persisted_candles": False,
+            "persisted_backtest_trades": False,
+            "persisted_equity_curves": False,
+        }
+    if mode == "NORMAL":
+        selected_instruments = list(INSTRUMENTS.values())
+        selected_strategies = set(STRATEGY_CLASSES)
+    else:
+        selected_codes = {entry.get("instrument") for entry in watches.values()}
+        selected_instruments = [item for item in INSTRUMENTS.values() if item.code in selected_codes]
+        selected_strategies = {entry.get("strategy") for entry in watches.values()}
+
     health = {
         "worker_name": "market-scanner",
         "status": "starting",
         "last_scan_at": current.isoformat(),
-        "next_scan_at": (current + timedelta(hours=1)).isoformat(),
-        "provider_status": {},
+        "next_scan_at": (current + timedelta(minutes=active_minutes if mode == "ACTIVE_MONITORING" else normal_minutes)).isoformat(),
+        "provider_status": {"adaptive_monitoring": adaptive},
         "telegram_status": "not_configured" if notifier is None else "ready",
         "last_error_code": None,
         "updated_at": current.isoformat(),
@@ -333,7 +398,10 @@ async def scan_once(
     generated = duplicate_count = no_setup_count = scanned_instruments = 0
     provider_status: dict[str, dict[str, Any]] = {}
     try:
-        status_rows = await store.list_strategy_statuses()
+        status_rows = [
+            row for row in await store.list_strategy_statuses()
+            if row.get("strategy_name") in STRATEGY_CLASSES
+        ]
         status_by_key = {
             (row["strategy_name"], row["strategy_version"], row["instrument"]): row
             for row in status_rows
@@ -346,9 +414,21 @@ async def scan_once(
 
         ready_series: dict[str, dict] = {}
         active_keys_by_instrument: dict[str, set[tuple[str, str, str]]] = {}
-        for instrument in INSTRUMENTS.values():
+        for instrument in selected_instruments:
             try:
                 requested, series = await load_validated_series(provider, instrument, 120)
+                if mode == "ACTIVE_MONITORING":
+                    five_minute = tuple(await provider.fetch_candles(instrument, "5min", 24))
+                    five_report = validate_candles(instrument.code, "5min", five_minute)
+                    if five_report.usable:
+                        series["5min"] = CandleSeries(
+                            instrument=instrument.code,
+                            provider_symbol=instrument.provider_symbol,
+                            timeframe="5min",
+                            provider=provider.name,
+                            candles=five_minute,
+                            quality=five_report,
+                        )
                 if has_unresolved_gaps(series):
                     provider_status[instrument.code] = {"status": "blocked_data_gap"}
                     degraded = True
@@ -390,19 +470,25 @@ async def scan_once(
         if status_errors:
             degraded = True
             errors.extend(status_errors)
-        status_rows = await store.list_strategy_statuses()
+        status_rows = [
+            row for row in await store.list_strategy_statuses()
+            if row.get("strategy_name") in STRATEGY_CLASSES
+        ]
         status_by_key = {
             (row["strategy_name"], row["strategy_version"], row["instrument"]): row
             for row in status_rows
         }
 
-        for instrument in INSTRUMENTS.values():
+        next_watches = {} if mode == "NORMAL" else dict(watches)
+        for instrument in selected_instruments:
             series = ready_series.get(instrument.code)
             if series is None:
                 continue
             active_keys = active_keys_by_instrument.get(instrument.code, set())
             context = _context_for(instrument.code, series)
             for strategy_name, strategy_class in STRATEGY_CLASSES.items():
+                if strategy_name not in selected_strategies:
+                    continue
                 strategy = strategy_class()
                 key = (strategy_name, strategy.version, instrument.code)
                 state = status_by_key.get(key)
@@ -417,7 +503,28 @@ async def scan_once(
                 setup = strategy.evaluate(context)
                 if setup is None:
                     no_setup_count += 1
+                    monitor = getattr(strategy, "monitor", None)
+                    watch = monitor(context) if callable(monitor) else None
+                    watch_key = _watch_key(instrument.code, strategy_name)
+                    if watch:
+                        created_at = (watches.get(watch_key) or {}).get("created_at") or current.isoformat()
+                        next_watches[watch_key] = {
+                            "instrument": instrument.code,
+                            "strategy": strategy_name,
+                            "state": watch.get("state", "WATCHING"),
+                            "trigger": watch.get("trigger"),
+                            "level": watch.get("level"),
+                            "setup_id": watch.get("zone_id") or f"{instrument.code}:{strategy_name}:{created_at}",
+                            "created_at": created_at,
+                            "updated_at": current.isoformat(),
+                            "expires_at": (current + timedelta(hours=watch_expiry_hours)).isoformat(),
+                            "timeframe": watch.get("timeframe", "4h"),
+                            "next_scan_at": (current + timedelta(minutes=active_minutes)).isoformat(),
+                        }
+                    elif mode == "ACTIVE_MONITORING":
+                        next_watches.pop(watch_key, None)
                     continue
+                next_watches.pop(_watch_key(instrument.code, strategy_name), None)
                 try:
                     costs_applied = all(name in costs for name in required_costs)
                     if costs_applied:
@@ -502,11 +609,26 @@ async def scan_once(
 
         retention_days = int(os.getenv("SIGNAL_RETENTION_DAYS", "30"))
         await store.purge_old_signals(retention_days)
+        if mode == "NORMAL":
+            adaptive["last_normal_scan_at"] = current.isoformat()
+        else:
+            adaptive["last_active_scan_at"] = current.isoformat()
+        adaptive.update({
+            "mode": "ACTIVE_MONITORING" if next_watches else "NORMAL",
+            "normal_interval_minutes": normal_minutes,
+            "active_interval_minutes": active_minutes,
+            "active_watch": next_watches,
+            "active_watch_count": len(next_watches),
+            "last_scan_mode": mode,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        })
+        provider_status["adaptive_monitoring"] = adaptive
         final_health = {
             **health,
             "status": "degraded" if degraded else "healthy",
             "last_scan_at": datetime.now(timezone.utc).isoformat(),
             "provider_status": provider_status,
+            "next_scan_at": (current + timedelta(minutes=active_minutes if next_watches else normal_minutes)).isoformat(),
             "telegram_status": telegram_status,
             "last_error_code": errors[0] if errors else None,
             "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -514,6 +636,7 @@ async def scan_once(
         await store.upsert_worker_health(final_health)
         return {
             "status": final_health["status"],
+            "scan_mode": mode,
             "scanned_instruments": scanned_instruments,
             "signals_created": generated,
             "duplicate_candidates_suppressed": duplicate_count,
@@ -522,6 +645,8 @@ async def scan_once(
             "alerts_failed": failed,
             "telegram_status": telegram_status,
             "provider_status": provider_status,
+            "active_watch_count": len(next_watches),
+            "next_scan_at": final_health["next_scan_at"],
             "errors": errors,
             "persisted_candles": False,
             "persisted_backtest_trades": False,

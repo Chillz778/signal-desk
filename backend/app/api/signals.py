@@ -18,12 +18,7 @@ router = APIRouter(prefix="/api/v1/signals", tags=["signals"])
 
 class SignalEvaluationRequest(BaseModel):
     instrument_code: str
-    strategy: Literal[
-        "trend_following",
-        "liquidity_sweep_mss",
-        "breakout_retest",
-        "range_mean_reversion",
-    ]
+    strategy: Literal["smc_swing", "support_resistance"]
     spread_bps: float = Field(ge=0, allow_inf_nan=False)
     slippage_bps: float = Field(ge=0, allow_inf_nan=False)
     commission_bps_per_side: float = Field(ge=0, lt=10_000, allow_inf_nan=False)
@@ -40,8 +35,8 @@ async def evaluate_signal(request: SignalEvaluationRequest) -> dict:
                 status_code=422,
                 detail=f"Signal evaluation stopped: {timeframe} history contains a candle gap.",
             )
-    execution = series["1h"]
-    as_of = execution.candles[-1].timestamp + TIMEFRAME_DURATION["1h"]
+    execution = series["4h"]
+    as_of = execution.candles[-1].timestamp + TIMEFRAME_DURATION["4h"]
     context_bars = {
         timeframe: tuple(
             candle
@@ -56,7 +51,7 @@ async def evaluate_signal(request: SignalEvaluationRequest) -> dict:
     context = StrategyContext(
         instrument=execution.instrument,
         as_of=as_of,
-        execution_timeframe="1h",
+        execution_timeframe="4h",
         bars_by_timeframe=context_bars,
     )
     strategy = build_strategy(request.strategy)

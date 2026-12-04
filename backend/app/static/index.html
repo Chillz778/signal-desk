@@ -39,8 +39,14 @@
           <div class="status-item"><span class="status-dot pending" id="api-dot"></span><span class="status-label">API</span><strong id="api-status">Checking</strong></div>
           <div class="status-item"><span class="status-dot pending" id="data-dot"></span><span class="status-label">Market data</span><strong id="data-status">Checking</strong></div>
           <div class="status-item"><span class="status-dot pending" id="storage-dot"></span><span class="status-label">Supabase</span><strong id="storage-status">Checking</strong></div>
-          <div class="status-item"><span class="status-dot pending" id="worker-dot"></span><span class="status-label">Hourly scan</span><strong id="worker-status">Checking</strong></div>
+          <div class="status-item"><span class="status-dot pending" id="worker-dot"></span><span class="status-label">Scanner</span><strong id="worker-status">Checking</strong></div>
           <div class="status-item"><span class="status-dot pending" id="telegram-dot"></span><span class="status-label">Telegram</span><strong id="telegram-status">Checking</strong></div>
+        </section>
+
+        <section class="panel adaptive-panel" aria-label="Adaptive scanner status">
+          <div class="panel-heading"><div><div class="eyebrow">AUTOMATIC MONITORING</div><h2>Scanner watchlist</h2></div><span class="quiet-tag" id="scan-mode">Waiting for scan</span></div>
+          <p class="muted adaptive-summary" id="adaptive-summary">Normal scans check every market and strategy. Developing setups can enter closer monitoring.</p>
+          <div class="watch-list" id="watch-list"><span class="watch-empty">No developing setups are being actively watched.</span></div>
         </section>
 
         <section class="market-grid" aria-label="Enabled markets">

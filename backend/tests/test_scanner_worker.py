@@ -14,7 +14,11 @@ from app.workers.scanner import scan_once
 class FlatProvider:
     name = "test"
 
+    def __init__(self):
+        self.calls = []
+
     async def fetch_candles(self, instrument, timeframe, limit):
+        self.calls.append((instrument.code, timeframe, limit))
         duration = TIMEFRAME_DURATION[timeframe]
         now = datetime.now(timezone.utc)
         if timeframe == "1h":
@@ -88,6 +92,48 @@ class FakeStore:
 
 
 class ScannerWorkerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_active_monitoring_scans_only_watched_market_and_strategy(self):
+        now = datetime.now(timezone.utc)
+        store = FakeStore()
+        store.health = [{
+            "status": "healthy",
+            "provider_status": {"adaptive_monitoring": {
+                "last_normal_scan_at": (now - timedelta(minutes=10)).isoformat(),
+                "last_active_scan_at": (now - timedelta(minutes=5)).isoformat(),
+                "active_watch": {"BTCUSD:smc_swing": {
+                    "instrument": "BTCUSD",
+                    "strategy": "smc_swing",
+                    "expires_at": (now + timedelta(hours=1)).isoformat(),
+                }},
+            }},
+        }]
+        provider = FlatProvider()
+
+        result = await scan_once(provider=provider, store=store, now=now)
+
+        self.assertEqual(result["scan_mode"], "ACTIVE_MONITORING")
+        self.assertEqual(result["scanned_instruments"], 1)
+        self.assertTrue(all(code == "BTCUSD" for code, _, _ in provider.calls))
+        self.assertIn(("BTCUSD", "5min", 24), provider.calls)
+        self.assertEqual(result["active_watch_count"], 0)
+
+    async def test_scanner_waits_between_due_intervals_without_fetching_data(self):
+        now = datetime.now(timezone.utc)
+        store = FakeStore()
+        store.health = [{
+            "status": "healthy",
+            "provider_status": {"adaptive_monitoring": {
+                "last_normal_scan_at": (now - timedelta(minutes=10)).isoformat(),
+                "active_watch": {},
+            }},
+        }]
+        provider = FlatProvider()
+
+        result = await scan_once(provider=provider, store=store, now=now)
+
+        self.assertEqual(result["scan_mode"], "IDLE")
+        self.assertEqual(provider.calls, [])
+
     async def test_scanner_checks_unvalidated_strategies_and_stores_no_market_history(self):
         store = FakeStore()
         result = await scan_once(

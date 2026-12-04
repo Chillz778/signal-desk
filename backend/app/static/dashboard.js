@@ -224,6 +224,30 @@
       const workerKind = worker.status === "healthy" ? "ok" : worker.status === "degraded" || worker.status === "failed" ? "bad" : "warn";
       const workerText = worker.last_scan_at ? `${niceStatus(worker.status)} · ${formatDate(worker.last_scan_at)}` : niceStatus(worker.status || "not_configured");
       setDot("worker-dot", workerKind, "worker-status", workerText);
+      const adaptive = (worker.provider_status || {}).adaptive_monitoring || {};
+      const watches = Object.values(adaptive.active_watch || {});
+      const mode = adaptive.mode || adaptive.last_scan_mode || "NORMAL";
+      el("scan-mode").textContent = mode === "ACTIVE_MONITORING" ? `Active · ${adaptive.active_interval_minutes || 5} min` : mode === "IDLE" ? "Waiting for next run" : `Normal · ${adaptive.normal_interval_minutes || 60} min`;
+      el("adaptive-summary").textContent = `${watches.length} developing setup${watches.length === 1 ? "" : "s"} watched · next eligible scan ${formatDate(worker.next_scan_at)}. Entry signals still require completed 4H strategy confirmation.`;
+      const watchList = el("watch-list");
+      watchList.replaceChildren();
+      if (!watches.length) {
+        const empty = document.createElement("span");
+        empty.className = "watch-empty";
+        empty.textContent = "No developing setups are being actively watched.";
+        watchList.append(empty);
+      } else {
+        watches.forEach((watch) => {
+          const item = document.createElement("div");
+          item.className = "watch-item";
+          const title = document.createElement("strong");
+          title.textContent = `${DISPLAY_NAMES[watch.instrument] || watch.instrument} · ${niceStatus(watch.strategy)}`;
+          const detail = document.createElement("span");
+          detail.textContent = `${watch.trigger || niceStatus(watch.state)}${Number.isFinite(Number(watch.level)) ? ` · level ${formatPrice(watch.instrument, watch.level)}` : ""}`;
+          item.append(title, detail);
+          watchList.append(item);
+        });
+      }
       const telegram = worker.telegram_status || "not_configured";
       const websiteTelegramReady = health.telegram_configured_on_website === true;
       setDot(
@@ -378,4 +402,5 @@
   loadSignals();
   INSTRUMENTS.forEach(loadMarketCard);
   loadChart();
+  window.setInterval(loadSystem, 60_000);
 })();
