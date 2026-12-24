@@ -212,8 +212,8 @@
   }
 
   async function loadSystem() {
+    let health;
     try {
-      let health;
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
           health = await request("/api/v1/system/health");
@@ -223,7 +223,17 @@
           await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
         }
       }
-      setDot("api-dot", "ok", "api-status", "Healthy");
+    } catch (error) {
+      setDot("api-dot", "bad", "api-status", "Unavailable");
+      setDot("data-dot", "warn", "data-status", "Check setup");
+      setDot("storage-dot", "warn", "storage-status", "Check setup");
+      setDot("worker-dot", "warn", "worker-status", "Waiting for scan");
+      setDot("telegram-dot", "warn", "telegram-status", "Not checked");
+      el("last-updated").textContent = `API status request failed · ${error.message}`;
+      return;
+    }
+    setDot("api-dot", "ok", "api-status", "Healthy");
+    try {
       const provider = health.market_data_provider || {};
       setDot("data-dot", provider.configured ? "ok" : "warn", "data-status", provider.configured ? "Configured" : "Not configured");
       const persistence = health.persistence || {};
@@ -243,12 +253,7 @@
       );
       el("last-updated").textContent = `System checked ${formatDate(new Date().toISOString())}`;
     } catch (error) {
-      setDot("api-dot", "bad", "api-status", "Unavailable");
-      setDot("data-dot", "warn", "data-status", "Check setup");
-      setDot("storage-dot", "warn", "storage-status", "Check setup");
-      setDot("worker-dot", "warn", "worker-status", "Waiting for scan");
-      setDot("telegram-dot", "warn", "telegram-status", "Not checked");
-      el("last-updated").textContent = "Could not reach the API";
+      el("last-updated").textContent = `API reached · status display failed: ${error.message}`;
     }
   }
 
