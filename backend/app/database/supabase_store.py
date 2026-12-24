@@ -230,7 +230,7 @@ class SupabaseStore:
             "GET",
             "signal_events",
             params={
-                "select": "signal_id,instrument,strategy_name,strategy_version,mode,side,detected_at,expires_at,status,outcome,outcome_r_multiple,alert_status,signal_data",
+                "select": "signal_id,instrument,strategy_name,strategy_version,mode,side,detected_at,expires_at,status,outcome,outcome_r_multiple,alert_status,signal_data,entry_reference,entry_zone_low,entry_zone_high,stop_loss,take_profits",
                 "order": "detected_at.desc",
                 "limit": str(limit),
             },

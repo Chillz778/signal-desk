@@ -27,7 +27,7 @@
   }
 
   function formatPrice(code, value) {
-    if (!Number.isFinite(Number(value))) return "—";
+    if (value == null || value === "" || !Number.isFinite(Number(value)) || Number(value) <= 0) return "—";
     const digits = code.endsWith("EURUSD") || code.endsWith("GBPUSD") ? 5 : 2;
     return Number(value).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
   }
@@ -279,8 +279,11 @@
     strategy.textContent = `${niceStatus(signal.strategy_name)} · Signal alert · historical status: ${niceStatus(data.validation_status || "testing")}`;
     const levels = document.createElement("div");
     levels.className = "signal-levels";
+    const entry = signal.entry_zone_low > 0 && signal.entry_zone_high > 0
+      ? `${formatPrice(signal.instrument, signal.entry_zone_low)}–${formatPrice(signal.instrument, signal.entry_zone_high)}`
+      : formatPrice(signal.instrument, signal.entry_reference);
     const values = [
-      ["ENTRY", `${formatPrice(signal.instrument, signal.entry_zone_low)}–${formatPrice(signal.instrument, signal.entry_zone_high)}`],
+      ["ENTRY", entry],
       ["STOP", formatPrice(signal.instrument, signal.stop_loss)],
       ["TARGET", (signal.take_profits || []).map((price) => formatPrice(signal.instrument, price)).join(" / ") || "—"],
     ];
