@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Literal
 
-Timeframe = Literal["5min", "1h", "4h", "1day"]
+Timeframe = Literal["1h", "4h", "1day"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,7 +21,6 @@ INSTRUMENTS: dict[str, Instrument] = {
 }
 
 TIMEFRAME_DURATION: dict[Timeframe, timedelta] = {
-    "5min": timedelta(minutes=5),
     "1h": timedelta(hours=1),
     "4h": timedelta(hours=4),
     "1day": timedelta(days=1),

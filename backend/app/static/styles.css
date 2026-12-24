@@ -6,6 +6,3 @@
 .scan-button{font-size:10px;padding:9px 12px}.scan-feedback{font-size:11px;color:#829297;margin:9px 0 0}.scan-button:disabled{cursor:wait;opacity:.65}
 @media(max-width:760px){.topbar{height:auto;min-height:65px;flex-wrap:wrap;gap:8px;padding:10px 0}.topbar-right{gap:8px}}
 @media(max-width:420px){.research-pill{display:none}.topbar-right{margin-left:auto}.icon-button{display:none}.scan-button{font-size:9px;padding:8px 10px}.scan-feedback{max-width:270px}}
-
-.adaptive-panel{margin-bottom:16px;padding:16px 18px}.adaptive-summary{font-size:11px;margin-top:6px}.watch-list{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.watch-empty{font-size:10px;color:#819196}.watch-item{border:1px solid #30413f;background:#111d1b;border-radius:8px;padding:8px 10px;min-width:180px}.watch-item strong{display:block;color:#cfe1d9;font:10px var(--mono)}.watch-item span{display:block;color:#91a39f;font-size:9px;margin-top:3px}.watch-item em{color:var(--green);font-style:normal}
-@media(max-width:760px){.adaptive-panel{padding:13px}.watch-item{flex:1 1 150px}}

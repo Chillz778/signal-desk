@@ -22,7 +22,7 @@ _manual_scan_state: dict[str, Any] | None = None
 async def _execute_scan(scan_id: str) -> None:
     global _manual_scan_state
     try:
-        result = await scan_once(force=True)
+        result = await scan_once()
     except Exception:
         # Scanner/provider exceptions are intentionally kept out of the
         # response so credentials and provider payloads cannot leak.

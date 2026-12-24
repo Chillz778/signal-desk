@@ -25,7 +25,12 @@ class BacktestRequest(BaseModel):
     """Inputs required to run one cost-aware strategy simulation."""
 
     instrument_code: str
-    strategy: Literal["smc_swing", "support_resistance"] = "smc_swing"
+    strategy: Literal[
+        "trend_following",
+        "liquidity_sweep_mss",
+        "breakout_retest",
+        "range_mean_reversion",
+    ] = "trend_following"
     hourly_candle_count: int = Field(default=1000, ge=120, le=5000)
     initial_equity: float = Field(gt=0, allow_inf_nan=False)
     risk_fraction: float = Field(gt=0, le=1, allow_inf_nan=False)
@@ -134,7 +139,7 @@ async def backtest_strategy(request: BacktestRequest) -> dict:
         request.instrument_code, request.hourly_candle_count
     )
     try:
-        result = run_backtest(series_by_timeframe, "4h", strategy, config)
+        result = run_backtest(series_by_timeframe, "1h", strategy, config)
     except ValueError as exc:
         raise HTTPException(
             status_code=422,
@@ -177,7 +182,7 @@ async def validate_strategy(request: ValidationRequest) -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
-        validation = run_validation(series_by_timeframe, "4h", strategy, config, thresholds)
+        validation = run_validation(series_by_timeframe, "1h", strategy, config, thresholds)
     except ValueError as exc:
         raise HTTPException(
             status_code=422,
@@ -251,7 +256,7 @@ async def validate_strategy(request: ValidationRequest) -> dict:
         **_base_report(request.instrument_code, requested_counts, series_by_timeframe),
         "strategy": strategy.name,
         "strategy_version": strategy.version,
-        "execution_timeframe": "4h",
+        "execution_timeframe": "1h",
         "configuration": asdict(config),
         "validation_thresholds": asdict(thresholds),
         "validation": asdict(validation),

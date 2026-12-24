@@ -22,7 +22,7 @@ class SupabaseStoreTests(unittest.IsolatedAsyncioTestCase):
             "sb_secret_test-secret",
             transport=httpx.MockTransport(handler),
         )
-        result = await store.get_strategy_status("smc_swing", "1.0.0", "BTCUSD")
+        result = await store.get_strategy_status("trend_following", "1.0.0", "BTCUSD")
         self.assertIsNone(result)
         self.assertEqual(observed["path"], "/rest/v1/strategy_status")
         self.assertEqual(observed["apikey"], "sb_secret_test-secret")

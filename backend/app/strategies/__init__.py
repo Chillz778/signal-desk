@@ -1,14 +1,18 @@
 """Strategy catalog; modules remain independently testable and configurable."""
 
 from app.backtesting.models import Strategy
-from app.strategies.smc_swing import SMCSwingStrategy
-from app.strategies.support_resistance import SupportResistanceStrategy
+from app.strategies.breakout_retest import BreakoutRetestStrategy
+from app.strategies.liquidity_sweep import LiquiditySweepStrategy
+from app.strategies.mean_reversion import MeanReversionStrategy
+from app.strategies.trend_following import TrendFollowingStrategy
 
 STRATEGY_CLASSES: dict[str, type[Strategy]] = {
     strategy.name: strategy
     for strategy in (
-        SMCSwingStrategy,
-        SupportResistanceStrategy,
+        TrendFollowingStrategy,
+        LiquiditySweepStrategy,
+        BreakoutRetestStrategy,
+        MeanReversionStrategy,
     )
 }
 

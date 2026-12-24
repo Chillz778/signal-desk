@@ -1,16 +1,15 @@
 # Personal Trading Intelligence Platform
 
-A free, personal research and signal platform for BTC/USD, EUR/USD, and GBP/USD. It has a Python API, a browser dashboard, two independent swing strategies (Smart Money Concepts and Support/Resistance), a cost-aware backtester, historical validation, forward outcome monitoring, and optional Telegram alerts. It never connects to a broker or places orders.
+A free, personal research and signal platform for BTC/USD, EUR/USD, and GBP/USD. It has a Python API, a browser dashboard, four independent strategy rule sets, a cost-aware backtester, historical validation, forward outcome monitoring, and optional Telegram alerts. It never connects to a broker or places orders.
 
 The principles behind the system are deliberate: each strategy has its own exact confirmation rules and higher-timeframe context; no setup is an acceptable result; and historical performance is never treated as a promise. Forward results are tracked and compared with historical results, but neither historical nor forward results control whether alerts are sent.
 
 ## What is built
 
 - **Data engine:** Twelve Data OHLC candles are normalized to UTC. The system drops incomplete candles and blocks analysis if data is stale, malformed, or has unexplained gaps. No synthetic or fallback prices are used.
-- **Two strategy families:** Smart Money Concepts (liquidity sweep, structural shift, displacement, FVG retest, optional order-block confluence) and horizontal Support/Resistance (zone rejection or breakout/retest). Both use confirmed pivots and closed 4H setup candles with daily context. Their confirmation rules are strategy-specific rather than a universal indicator checklist.
+- **Four strategy families:** Trend following, liquidity sweep plus market structure shift (MSS), breakout/retest, and range-only mean reversion. Their confirmation rules are strategy-specific rather than a universal indicator checklist.
 - **Backtesting and validation:** Causal, in-memory simulation uses completed candles, explicit spreads/slippage/commission, next-candle entries, stop-first handling when an OHLC candle touches stop and target, 70/30 chronological splits, and walk-forward windows.
-- **Adaptive scanner:** Hourly normal scans cover all enabled market/strategy combinations. Developing setups are persisted in the existing worker-health JSON field and can enter five-minute active monitoring; five-minute candles only update watch context and never replace closed 4H signal confirmation. No candle or backtest history is saved.
-- **Signal lifecycle and forward monitoring:** The scanner sends an alert on detection, then tracks entry, expiry, partial targets, stop, and later outcomes. Strategy-specific confirmation, data-quality checks, and reward/risk filters still apply.
+- **Signal lifecycle and forward monitoring:** The hourly scanner sends an alert on detection, then tracks entry, expiry, partial targets, stop, and later outcomes. Strategy-specific confirmation, data-quality checks, and reward/risk filters still apply.
 - **Performance monitoring:** Forward outcomes are compared with out-of-sample historical expectancy and profit factor when both are available. Historical and forward results are informational and never suppress alerts.
 - **Dashboard:** The API serves a live dashboard with closed-candle charts, provider and worker health, the recent signal journal, and an on-demand scan button.
 - **Telegram:** Optional alert delivery happens as soon as a strategy's own closed-bar setup and risk rules pass. A scan alerts without historical or forward approval. Alerts are analysis only; there is no order execution or profit guarantee.
@@ -59,7 +58,7 @@ python -m unittest discover -s backend/tests -v
 1. Start the API, then check that the market-data key is shown as configured.
 2. Select a market and 1H/4H/1D chart. Dashboard chart requests use closed candles. Refreshing the three market tiles makes three small additional data requests.
 3. Apply the Supabase migration to see worker and signal history persist across runs.
-4. Use **Run scan now** to trigger an on-demand scan across all three markets and both strategies. It checks closed 4H candles and reports when the scan is complete. The scheduled GitHub scan continues to run hourly.
+4. Use **Run scan now** to trigger an on-demand scan across all three markets and strategies. It checks closed hourly candles and reports when the scan is complete. The scheduled GitHub scan continues to run hourly.
 5. Telegram credentials in GitHub Actions are separate from the Render website environment. To receive Telegram alerts from the on-demand button, add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` under the Render service's **Environment** settings. Without them, the button still scans and records signals on the dashboard; the scheduled GitHub scan can continue sending alerts with its repository secrets.
 6. The scanner preserves each strategy's independent confirmation rules, checks data quality, and requires at least 2:1 planned reward/risk. If broker cost assumptions are unavailable, that ratio is gross, before fees. Historical and forward results remain informational and do not block alerts.
 
@@ -75,7 +74,7 @@ The free plan and its coverage can change. Check the current [Twelve Data pricin
 
 ## Free hourly scheduling
 
-The repository includes `.github/workflows/hourly-scan.yml`, which schedules a scan hourly and supports manual runs from the GitHub Actions page. GitHub requires a scheduled workflow to be on the repository's default branch; schedules can be delayed or occasionally dropped during high load. Adaptive state and five-minute intervals are implemented, but the current free hourly workflow only invokes the scanner once per hour. To realize five-minute active monitoring in production, the scheduler must invoke this workflow every five minutes; that can exceed included GitHub Actions minutes for a private repository, so it is intentionally not enabled by default. This is best-effort swing-timeframe monitoring, not a continuously running service or uptime guarantee.
+The repository includes `.github/workflows/hourly-scan.yml`, which schedules a scan at minute 17 each hour and supports manual runs from the GitHub Actions page. GitHub requires a scheduled workflow to be on the repository's default branch; schedules can be delayed or occasionally dropped during high load. This is best-effort swing-timeframe monitoring, not a continuously running service or uptime guarantee.
 
 After connecting this folder to the GitHub repository, add these under **Settings → Secrets and variables → Actions → New repository secret**:
 
