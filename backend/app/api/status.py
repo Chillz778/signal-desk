@@ -38,9 +38,10 @@ async def system_health() -> dict:
         return result
     try:
         health = await store.get_worker_health()
-    except StorageError as exc:
+    except StorageError:
         result["persistence"]["connected"] = False
-        raise HTTPException(status_code=503, detail="Supabase status is unavailable") from exc
+        result["worker"]["status"] = "unavailable"
+        return result
     result["persistence"]["connected"] = True
     if health:
         result["worker"] = health
@@ -89,4 +90,7 @@ async def recent_signals(limit: int = Query(default=25, ge=1, le=100)) -> dict:
         items = await store.list_recent_signals(limit)
     except StorageError as exc:
         raise HTTPException(status_code=503, detail="Recent signals are unavailable") from exc
-    return {"items": items, "persistence_configured": True}
+    return {
+        "items": [item for item in items if item.get("strategy_name") in STRATEGY_CLASSES],
+        "persistence_configured": True,
+    }

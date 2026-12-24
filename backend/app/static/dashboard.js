@@ -213,7 +213,16 @@
 
   async function loadSystem() {
     try {
-      const health = await request("/api/v1/system/health");
+      let health;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          health = await request("/api/v1/system/health");
+          break;
+        } catch (error) {
+          if (attempt === 2) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+        }
+      }
       setDot("api-dot", "ok", "api-status", "Healthy");
       const provider = health.market_data_provider || {};
       setDot("data-dot", provider.configured ? "ok" : "warn", "data-status", provider.configured ? "Configured" : "Not configured");

@@ -172,6 +172,8 @@ async def _send_pending_alerts(store, notifier) -> tuple[int, int, str]:
         return 0, 0, "not_configured"
     sent = failed = 0
     for event in await store.list_pending_alerts():
+        if event.get("strategy_name") not in STRATEGY_CLASSES:
+            continue
         signal_id = event["signal_id"]
         attempts = int(event.get("alert_attempts", 0)) + 1
         await store.update_signal(
@@ -333,12 +335,18 @@ async def scan_once(
     generated = duplicate_count = no_setup_count = scanned_instruments = 0
     provider_status: dict[str, dict[str, Any]] = {}
     try:
-        status_rows = await store.list_strategy_statuses()
+        status_rows = [
+            row for row in await store.list_strategy_statuses()
+            if row.get("strategy_name") in STRATEGY_CLASSES
+        ]
         status_by_key = {
             (row["strategy_name"], row["strategy_version"], row["instrument"]): row
             for row in status_rows
         }
-        events = await store.list_active_signals()
+        events = [
+            event for event in await store.list_active_signals()
+            if event.get("strategy_name") in STRATEGY_CLASSES
+        ]
         events_by_instrument: dict[str, list[dict]] = {code: [] for code in INSTRUMENTS}
         for event in events:
             if event.get("instrument") in events_by_instrument:
@@ -390,7 +398,10 @@ async def scan_once(
         if status_errors:
             degraded = True
             errors.extend(status_errors)
-        status_rows = await store.list_strategy_statuses()
+        status_rows = [
+            row for row in await store.list_strategy_statuses()
+            if row.get("strategy_name") in STRATEGY_CLASSES
+        ]
         status_by_key = {
             (row["strategy_name"], row["strategy_version"], row["instrument"]): row
             for row in status_rows
